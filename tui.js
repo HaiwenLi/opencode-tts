@@ -9,7 +9,7 @@
 //   /speak        speak the latest assistant reply now
 //   /voice        voice settings: auto on/off, speed 1x/1.5x/2x/3x, mode, test
 import { Plugin } from "@opencode/plugin/tui"
-import { speak, DEFAULT_VOICE } from "./speak.js"
+import { speak } from "./speak.js"
 import { appendFile } from "node:fs/promises"
 
 const DEBUG_LOG = `${process.env.USERPROFILE ?? "."}\\.local\\share\\opencode\\tts-debug.log`
@@ -41,7 +41,7 @@ export default Plugin.define({
         enabled: true,
         rate: 2,
         mode: "summary",
-        voice: DEFAULT_VOICE,
+        voice: "zh-CN-YunxiNeural",
         localVoice: "Microsoft Huihui Desktop",
         engine: "edge",
       },
