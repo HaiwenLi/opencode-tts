@@ -1,0 +1,151 @@
+// opencode-tts - TUI plugin: speaks a short summary of each assistant reply.
+//
+// Text stays complete in the transcript; only the spoken channel is compressed.
+// A reply can pin its spoken line with a line starting "🗣"; otherwise the
+// plugin speaks a trimmed plain-text excerpt (summary mode) or more of the
+// reply (full mode).
+//
+// Commands:
+//   /speak        speak the latest assistant reply now
+//   /voice        voice settings: auto on/off, speed 1x/1.5x/2x/3x, mode, test
+import { Plugin } from "@opencode/plugin/tui"
+import { speak, DEFAULT_VOICE } from "./speak.js"
+
+const SPOKEN_MARKER = /^[🗣🔊]\s*(.+)$/m
+
+function stripMarkdown(markdown) {
+  return markdown
+    .replace(/```[\s\S]*?```/g, " 代码略。 ")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/[*_]{1,3}([^*_]+)[*_]{1,3}/g, "$1")
+    .replace(/^\s*[-*]\s+/gm, "")
+    .replace(/\s+/g, " ")
+    .trim()
+}
+
+export default Plugin.define({
+  id: "local.tts",
+  setup(context) {
+    const [settings, updateSettings] = context.storage.store("settings", {
+      initial: {
+        enabled: true,
+        rate: 2,
+        mode: "summary",
+        voice: DEFAULT_VOICE,
+      },
+    })
+
+    let queue = Promise.resolve()
+    let lastSpoken = ""
+
+    function enqueue(text) {
+      const trimmed = String(text ?? "").trim()
+      if (!trimmed) return
+      queue = queue
+        .then(() => speak(trimmed, { rate: settings.rate, voice: settings.voice }))
+        .catch((error) => {
+          context.ui.toast.show({ message: `语音失败: ${error.message}`, variant: "error" })
+        })
+    }
+
+    function latestAssistant(sessionID) {
+      const messages = context.data.session.message.list(sessionID) ?? []
+      for (let i = messages.length - 1; i >= 0; i--) {
+        if (messages[i].type === "assistant") return messages[i]
+      }
+    }
+
+    function spokenText(message) {
+      const text = (message.content ?? [])
+        .filter((part) => part.type === "text")
+        .map((part) => part.text)
+        .join("\n")
+        .trim()
+      const marked = text.match(SPOKEN_MARKER)
+      if (marked) return marked[1]
+      const clean = stripMarkdown(text)
+      return clean.slice(0, settings.mode === "full" ? 1500 : 220)
+    }
+
+    async function speakLatest(sessionID, { force = false } = {}) {
+      if (!sessionID) return
+      await context.data.session.message.sync(sessionID)
+      const message = latestAssistant(sessionID)
+      if (!message) return
+      if (!force && message.id === lastSpoken) return
+      lastSpoken = message.id
+      enqueue(spokenText(message))
+    }
+
+    const stop = context.data.on("session.execution.succeeded", (event) => {
+      if (!settings.enabled) return
+      const route = context.ui.router.current()
+      if (route.type !== "session" || route.sessionID !== event.data.sessionID) return
+      void speakLatest(event.data.sessionID).catch(() => {})
+    })
+
+    async function openSettings() {
+      const choice = await context.ui.dialog.select({
+        title: "语音设置",
+        current: settings.enabled ? "auto-on" : "auto-off",
+        options: [
+          { title: `自动朗读: ${settings.enabled ? "开" : "关"}`, value: settings.enabled ? "auto-off" : "auto-on", category: "开关" },
+          { title: "语速 1x", value: "rate-1", category: "语速" },
+          { title: "语速 1.5x", value: "rate-1.5", category: "语速" },
+          { title: "语速 2x", value: "rate-2", category: "语速" },
+          { title: "语速 3x", value: "rate-3", category: "语速" },
+          { title: `模式: ${settings.mode === "summary" ? "摘要" : "全文"}`, value: settings.mode === "summary" ? "mode-full" : "mode-summary", category: "模式" },
+          { title: "测试声音", value: "test", category: "其他" },
+        ],
+      })
+      if (!choice) return
+      if (choice === "auto-on" || choice === "auto-off") {
+        const enabled = choice === "auto-on"
+        await updateSettings((draft) => { draft.enabled = enabled })
+        context.ui.toast.show({ message: `自动朗读已${enabled ? "开启" : "关闭"}`, variant: "success" })
+      } else if (choice.startsWith("rate-")) {
+        const rate = Number(choice.slice(5))
+        await updateSettings((draft) => { draft.rate = rate })
+        context.ui.toast.show({ message: `语速 ${rate} 倍`, variant: "success" })
+      } else if (choice === "mode-full" || choice === "mode-summary") {
+        const mode = choice === "mode-full" ? "full" : "summary"
+        await updateSettings((draft) => { draft.mode = mode })
+        context.ui.toast.show({ message: `朗读模式: ${mode === "full" ? "全文" : "摘要"}`, variant: "success" })
+      } else if (choice === "test") {
+        enqueue(`语音测试，当前语速 ${settings.rate} 倍。`)
+      }
+    }
+
+    context.keymap.layer(() => ({
+      mode: "global",
+      commands: [
+        {
+          id: "local.tts.speak",
+          title: "Voice: speak last reply",
+          group: "Voice",
+          slash: { name: "speak" },
+          run: () => {
+            const route = context.ui.router.current()
+            if (route.type !== "session") {
+              context.ui.toast.show({ message: "请先进入一个会话", variant: "warning" })
+              return
+            }
+            void speakLatest(route.sessionID, { force: true }).catch(() => {})
+          },
+        },
+        {
+          id: "local.tts.settings",
+          title: "Voice: settings",
+          group: "Voice",
+          slash: { name: "voice" },
+          run: () => openSettings(),
+        },
+      ],
+    }))
+
+    return () => stop()
+  },
+})
