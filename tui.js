@@ -147,7 +147,6 @@ export default Plugin.define({
       "Microsoft Hanhan Desktop",
     ]
     const ENGINE_LABELS = { edge: "在线 edge", local: "本地 SAPI", piper: "Piper 离线" }
-    const ENGINE_ORDER = ["edge", "local", "piper"]
 
     function engineLabel(engine) {
       return ENGINE_LABELS[engine] ?? ENGINE_LABELS.edge
@@ -204,6 +203,21 @@ export default Plugin.define({
       context.ui.toast.show({ message: `音色: ${choice}`, variant: "success" })
     }
 
+    async function pickEngine() {
+      const choice = await context.ui.dialog.select({
+        title: "引擎",
+        current: settings.engine,
+        options: [
+          { title: "在线 edge（音质最好，需联网）", value: "edge", category: "在线" },
+          { title: "本地 SAPI（离线，机器音）", value: "local", category: "离线" },
+          { title: "Piper 离线（离线，更自然）", value: "piper", category: "离线" },
+        ],
+      })
+      if (!choice) return
+      await updateSettings((draft) => { draft.engine = choice })
+      context.ui.toast.show({ message: `引擎: ${engineLabel(choice)}`, variant: "success" })
+    }
+
     async function openSettings() {
       const choice = await context.ui.dialog.select({
         title: "语音设置",
@@ -215,7 +229,7 @@ export default Plugin.define({
           { title: "语速 2x", value: "rate-2", category: "语速" },
           { title: "语速 3x", value: "rate-3", category: "语速" },
           { title: `模式: ${settings.mode === "summary" ? "摘要" : "全文"}`, value: settings.mode === "summary" ? "mode-full" : "mode-summary", category: "模式" },
-          { title: `引擎: ${engineLabel(settings.engine)}`, value: "engine-cycle", category: "引擎" },
+          { title: `引擎: ${engineLabel(settings.engine)}`, value: "engine-pick", category: "引擎" },
           { title: `音色: ${currentVoiceLabel()}`, value: "voice-pick", category: "引擎" },
           { title: "测试声音", value: "test", category: "其他" },
         ],
@@ -233,11 +247,8 @@ export default Plugin.define({
         const mode = choice === "mode-full" ? "full" : "summary"
         await updateSettings((draft) => { draft.mode = mode })
         context.ui.toast.show({ message: `朗读模式: ${mode === "full" ? "全文" : "摘要"}`, variant: "success" })
-      } else if (choice === "engine-cycle") {
-        const index = ENGINE_ORDER.indexOf(settings.engine)
-        const engine = ENGINE_ORDER[(index + 1) % ENGINE_ORDER.length]
-        await updateSettings((draft) => { draft.engine = engine })
-        context.ui.toast.show({ message: `引擎: ${engineLabel(engine)}`, variant: "success" })
+      } else if (choice === "engine-pick") {
+        await pickEngine()
       } else if (choice === "voice-pick") {
         await pickVoice()
       } else if (choice === "test") {
