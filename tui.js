@@ -33,6 +33,16 @@ function stripMarkdown(markdown) {
     .trim()
 }
 
+function clip(text, max) {
+  if (text.length <= max) return text
+  const cut = text.slice(0, max)
+  const stop = Math.max(
+    cut.lastIndexOf("。"), cut.lastIndexOf("！"), cut.lastIndexOf("？"),
+    cut.lastIndexOf("；"), cut.lastIndexOf(". "), cut.lastIndexOf("; "),
+  )
+  return stop > max * 0.5 ? cut.slice(0, stop + 1) : cut
+}
+
 export default Plugin.define({
   id: "local.tts",
   setup(context) {
@@ -83,7 +93,7 @@ export default Plugin.define({
       const marked = text.match(SPOKEN_MARKER)
       if (marked) return marked[1]
       const clean = stripMarkdown(text)
-      return clean.slice(0, settings.mode === "full" ? 1500 : 220)
+      return clip(clean, settings.mode === "full" ? 1500 : 120)
     }
 
     async function speakLatest(sessionID, { force = false } = {}) {
