@@ -42,6 +42,7 @@ export default Plugin.define({
         rate: 2,
         mode: "summary",
         voice: DEFAULT_VOICE,
+        engine: "edge",
       },
     })
 
@@ -56,7 +57,7 @@ export default Plugin.define({
       queue = queue
         .then(async () => {
           const started = Date.now()
-          await speak(trimmed, { rate: settings.rate, voice: settings.voice })
+          await speak(trimmed, { rate: settings.rate, voice: settings.voice, engine: settings.engine })
           debug("spoken", `ms=${Date.now() - started}`)
         })
         .catch((error) => {
@@ -119,6 +120,7 @@ export default Plugin.define({
           { title: "语速 2x", value: "rate-2", category: "语速" },
           { title: "语速 3x", value: "rate-3", category: "语速" },
           { title: `模式: ${settings.mode === "summary" ? "摘要" : "全文"}`, value: settings.mode === "summary" ? "mode-full" : "mode-summary", category: "模式" },
+          { title: `引擎: ${settings.engine === "edge" ? "在线 edge" : "本地"}`, value: settings.engine === "edge" ? "engine-local" : "engine-edge", category: "引擎" },
           { title: "测试声音", value: "test", category: "其他" },
         ],
       })
@@ -135,6 +137,10 @@ export default Plugin.define({
         const mode = choice === "mode-full" ? "full" : "summary"
         await updateSettings((draft) => { draft.mode = mode })
         context.ui.toast.show({ message: `朗读模式: ${mode === "full" ? "全文" : "摘要"}`, variant: "success" })
+      } else if (choice === "engine-local" || choice === "engine-edge") {
+        const engine = choice === "engine-local" ? "local" : "edge"
+        await updateSettings((draft) => { draft.engine = engine })
+        context.ui.toast.show({ message: `引擎: ${engine === "local" ? "本地" : "在线 edge"}`, variant: "success" })
       } else if (choice === "test") {
         enqueue(`语音测试，当前语速 ${settings.rate} 倍。`)
       }

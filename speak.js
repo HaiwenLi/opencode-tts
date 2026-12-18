@@ -5,10 +5,30 @@ import { join } from "node:path"
 import { unlink } from "node:fs/promises"
 
 export const DEFAULT_VOICE = "zh-CN-XiaoxiaoNeural"
+export const DEFAULT_LOCAL_VOICE = "Microsoft Huihui Desktop"
 
 // edge-tts rate is a percentage offset: +0% = 1x, +50% = 1.5x, +100% = 2x.
 function rateArg(rate) {
   return `+${Math.round((rate - 1) * 100)}%`
+}
+
+// SAPI Rate is -10..10, roughly 3 steps per doubling of speed.
+function sapiRate(rate) {
+  return Math.max(-10, Math.min(10, Math.round((rate - 1) * 4)))
+}
+
+function localScript(text, voiceName, rate) {
+  const b64 = Buffer.from(text, "utf8").toString("base64")
+  const voice = String(voiceName).replace(/'/g, "''")
+  return [
+    "Add-Type -AssemblyName System.Speech",
+    `$text = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64}'))`,
+    "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer",
+    `$s.SelectVoice('${voice}')`,
+    `$s.Rate = ${sapiRate(rate)}`,
+    "$s.Speak($text)",
+    "$s.Dispose()",
+  ].join("; ")
 }
 
 function playbackScript(file) {
@@ -25,9 +45,19 @@ function playbackScript(file) {
   ].join("; ")
 }
 
-export async function speak(text, { voice = DEFAULT_VOICE, rate = 1.5 } = {}) {
+export async function speak(text, { voice = DEFAULT_VOICE, rate = 1.5, engine = "edge", localVoice = DEFAULT_LOCAL_VOICE } = {}) {
   const trimmed = String(text ?? "").trim()
   if (!trimmed) return
+
+  if (engine === "local") {
+    const play = Bun.spawn(
+      ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", localScript(trimmed, localVoice, rate)],
+      { stdout: "ignore", stderr: "ignore" },
+    )
+    await play.exited
+    return
+  }
+
   const file = join(tmpdir(), `opencode-tts-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.mp3`)
   const python = process.env.OPENCODE_TTS_PYTHON ?? "python"
 
@@ -67,5 +97,6 @@ if (import.meta.main) {
   await speak(text ?? "语音测试。", {
     rate: rate ? Number(rate) : 1.5,
     voice: voice || DEFAULT_VOICE,
+    engine: process.env.OPENCODE_TTS_ENGINE ?? "edge",
   })
 }
