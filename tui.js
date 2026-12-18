@@ -10,8 +10,15 @@
 //   /voice        voice settings: auto on/off, speed 1x/1.5x/2x/3x, mode, test
 import { Plugin } from "@opencode/plugin/tui"
 import { speak, DEFAULT_VOICE } from "./speak.js"
+import { appendFile } from "node:fs/promises"
 
-const SPOKEN_MARKER = /^[🗣🔊]\s*(.+)$/m
+const DEBUG_LOG = `${process.env.USERPROFILE ?? "."}\\.local\\share\\opencode\\tts-debug.log`
+function debug(...parts) {
+  const line = `${new Date().toISOString()} ${parts.join(" ")}\n`
+  return appendFile(DEBUG_LOG, line).catch(() => {})
+}
+
+const SPOKEN_MARKER = /^[🗣🔊]\s*(.+)$/mu
 
 function stripMarkdown(markdown) {
   return markdown
@@ -40,13 +47,20 @@ export default Plugin.define({
 
     let queue = Promise.resolve()
     let lastSpoken = ""
+    void debug("setup", JSON.stringify(settings))
 
     function enqueue(text) {
       const trimmed = String(text ?? "").trim()
       if (!trimmed) return
+      debug("enqueue", `len=${trimmed.length}`, `rate=${settings.rate}`)
       queue = queue
-        .then(() => speak(trimmed, { rate: settings.rate, voice: settings.voice }))
+        .then(async () => {
+          const started = Date.now()
+          await speak(trimmed, { rate: settings.rate, voice: settings.voice })
+          debug("spoken", `ms=${Date.now() - started}`)
+        })
         .catch((error) => {
+          debug("speak-error", error.message)
           context.ui.toast.show({ message: `语音失败: ${error.message}`, variant: "error" })
         })
     }
@@ -74,6 +88,7 @@ export default Plugin.define({
       if (!sessionID) return
       await context.data.session.message.sync(sessionID)
       const message = latestAssistant(sessionID)
+      debug("speakLatest", sessionID, message ? `msg=${message.id}` : "no-message")
       if (!message) return
       if (!force && message.id === lastSpoken) return
       lastSpoken = message.id
@@ -81,10 +96,16 @@ export default Plugin.define({
     }
 
     const stop = context.data.on("session.execution.succeeded", (event) => {
-      if (!settings.enabled) return
       const route = context.ui.router.current()
+      debug(
+        "execution.succeeded",
+        `event=${event.data.sessionID}`,
+        `route=${route.type}${route.type === "session" ? `:${route.sessionID}` : ""}`,
+        `enabled=${settings.enabled}`,
+      )
+      if (!settings.enabled) return
       if (route.type !== "session" || route.sessionID !== event.data.sessionID) return
-      void speakLatest(event.data.sessionID).catch(() => {})
+      void speakLatest(event.data.sessionID).catch((error) => debug("auto-error", error.message))
     })
 
     async function openSettings() {
@@ -128,6 +149,7 @@ export default Plugin.define({
           group: "Voice",
           slash: { name: "speak" },
           run: () => {
+            void debug("manual-speak")
             const route = context.ui.router.current()
             if (route.type !== "session") {
               context.ui.toast.show({ message: "请先进入一个会话", variant: "warning" })
