@@ -42,6 +42,7 @@ export default Plugin.define({
         rate: 2,
         mode: "summary",
         voice: DEFAULT_VOICE,
+        localVoice: "Microsoft Huihui Desktop",
         engine: "edge",
       },
     })
@@ -57,7 +58,7 @@ export default Plugin.define({
       queue = queue
         .then(async () => {
           const started = Date.now()
-          await speak(trimmed, { rate: settings.rate, voice: settings.voice, engine: settings.engine })
+          await speak(trimmed, { rate: settings.rate, voice: settings.voice, localVoice: settings.localVoice, engine: settings.engine })
           debug("spoken", `ms=${Date.now() - started}`)
         })
         .catch((error) => {
@@ -109,6 +110,39 @@ export default Plugin.define({
       void speakLatest(event.data.sessionID).catch((error) => debug("auto-error", error.message))
     })
 
+    const EDGE_VOICES = [
+      "zh-CN-XiaoxiaoNeural",
+      "zh-CN-XiaoyiNeural",
+      "zh-CN-YunxiNeural",
+      "zh-CN-YunjianNeural",
+      "zh-CN-YunyangNeural",
+      "zh-TW-HsiaoChenNeural",
+      "zh-HK-HiuGaaiNeural",
+    ]
+    const LOCAL_VOICES = [
+      "Microsoft Huihui Desktop",
+      "Microsoft Kangkang",
+      "Microsoft Yaoyao",
+      "Microsoft Hanhan Desktop",
+    ]
+
+    async function pickVoice() {
+      const local = settings.engine === "local"
+      const voices = local ? LOCAL_VOICES : EDGE_VOICES
+      const current = local ? settings.localVoice : settings.voice
+      const choice = await context.ui.dialog.select({
+        title: `音色 (${local ? "本地" : "在线 edge"})`,
+        current,
+        options: voices.map((voice) => ({ title: voice, value: voice, category: local ? "本地" : "在线" })),
+      })
+      if (!choice) return
+      await updateSettings((draft) => {
+        if (local) draft.localVoice = choice
+        else draft.voice = choice
+      })
+      context.ui.toast.show({ message: `音色: ${choice}`, variant: "success" })
+    }
+
     async function openSettings() {
       const choice = await context.ui.dialog.select({
         title: "语音设置",
@@ -121,6 +155,7 @@ export default Plugin.define({
           { title: "语速 3x", value: "rate-3", category: "语速" },
           { title: `模式: ${settings.mode === "summary" ? "摘要" : "全文"}`, value: settings.mode === "summary" ? "mode-full" : "mode-summary", category: "模式" },
           { title: `引擎: ${settings.engine === "edge" ? "在线 edge" : "本地"}`, value: settings.engine === "edge" ? "engine-local" : "engine-edge", category: "引擎" },
+          { title: `音色: ${settings.engine === "edge" ? settings.voice : settings.localVoice}`, value: "voice-pick", category: "引擎" },
           { title: "测试声音", value: "test", category: "其他" },
         ],
       })
@@ -141,6 +176,8 @@ export default Plugin.define({
         const engine = choice === "engine-local" ? "local" : "edge"
         await updateSettings((draft) => { draft.engine = engine })
         context.ui.toast.show({ message: `引擎: ${engine === "local" ? "本地" : "在线 edge"}`, variant: "success" })
+      } else if (choice === "voice-pick") {
+        await pickVoice()
       } else if (choice === "test") {
         enqueue(`语音测试，当前语速 ${settings.rate} 倍。`)
       }
