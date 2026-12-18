@@ -49,6 +49,28 @@ offline Piper.
 
 Settings persist across restarts through OpenCode's plugin storage.
 
+## Prebuilt assets
+
+Binary assets are published on the
+[v0.1.0 release](https://github.com/HaiwenLi/opencode-tts/releases/tag/v0.1.0):
+
+| asset | purpose |
+| ----- | ------- |
+| `piper_windows_amd64.zip` | Piper binary for Windows |
+| `zh_CN-huayan-medium.onnx` + `.json` | Chinese voice, works with that binary |
+| `zh_CN-chaowen-medium.onnx` + `.json` | Chinese voice, needs Piper 1.5+ |
+| `chaowen.mp3`, `huayan.mp3`, `xiao_ya.mp3` | voice samples |
+
+Download one asset directly, for example:
+
+```text
+https://github.com/HaiwenLi/opencode-tts/releases/download/v0.1.0/zh_CN-huayan-medium.onnx
+```
+
+Licenses: the Piper binary is MIT (`rhasspy/piper`). `huayan` comes from the
+PlayVoice/HuaYan_TTS dataset (license unknown). `chaowen` is CC0
+(`OHF-Voice/voice-datasets`). Check the upstream terms before redistributing.
+
 ## Piper (offline neural engine)
 
 Two ways to run Piper on Windows:
