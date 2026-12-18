@@ -113,16 +113,13 @@ export default Plugin.define({
     }
 
     const stop = context.data.on("session.execution.succeeded", (event) => {
-      const route = context.ui.router.current()
-      debug(
-        "execution.succeeded",
-        `event=${event.data.sessionID}`,
-        `route=${route.type}${route.type === "session" ? `:${route.sessionID}` : ""}`,
-        `enabled=${settings.enabled}`,
-      )
-      if (!settings.enabled) return
-      if (route.type !== "session" || route.sessionID !== event.data.sessionID) return
-      void speakLatest(event.data.sessionID).catch((error) => debug("auto-error", error.message))
+      const sessionID = event.data.sessionID
+      // The router may point at another tab than the one that just ran, so
+      // match on the event's own session. Root-only keeps subagents silent.
+      const isRoot = context.data.session.root(sessionID) === sessionID
+      debug("execution.succeeded", `event=${sessionID}`, `root=${isRoot}`, `enabled=${settings.enabled}`)
+      if (!settings.enabled || !isRoot) return
+      void speakLatest(sessionID).catch((error) => debug("auto-error", error.message))
     })
 
     const EDGE_VOICES = [
