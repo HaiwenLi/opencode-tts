@@ -6,6 +6,8 @@ import { unlink } from "node:fs/promises"
 
 export const DEFAULT_VOICE = "zh-CN-XiaoxiaoNeural"
 export const DEFAULT_LOCAL_VOICE = "Microsoft Huihui Desktop"
+export const DEFAULT_PIPER_BIN = process.env.OPENCODE_TTS_PIPER ?? "d:/models/piper/piper.exe"
+export const DEFAULT_PIPER_MODEL = process.env.OPENCODE_TTS_PIPER_MODEL ?? "d:/models/piper-voices/zh_CN-huayan-medium.onnx"
 
 // edge-tts rate is a percentage offset: +0% = 1x, +50% = 1.5x, +100% = 2x.
 function rateArg(rate) {
@@ -45,7 +47,34 @@ function playbackScript(file) {
   ].join("; ")
 }
 
-export async function speak(text, { voice = DEFAULT_VOICE, rate = 1.5, engine = "edge", localVoice = DEFAULT_LOCAL_VOICE } = {}) {
+async function playFile(file) {
+  const ffplay = Bun.which("ffplay")
+  if (ffplay) {
+    const play = Bun.spawn([ffplay, "-nodisp", "-autoexit", "-loglevel", "quiet", file], {
+      stdout: "ignore",
+      stderr: "ignore",
+    })
+    await play.exited
+  } else {
+    const play = Bun.spawn(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", playbackScript(file)], {
+      stdout: "ignore",
+      stderr: "ignore",
+    })
+    await play.exited
+  }
+}
+
+export async function speak(
+  text,
+  {
+    voice = DEFAULT_VOICE,
+    rate = 1.5,
+    engine = "edge",
+    localVoice = DEFAULT_LOCAL_VOICE,
+    piperBin = DEFAULT_PIPER_BIN,
+    piperModel = DEFAULT_PIPER_MODEL,
+  } = {},
+) {
   const trimmed = String(text ?? "").trim()
   if (!trimmed) return
 
@@ -55,6 +84,27 @@ export async function speak(text, { voice = DEFAULT_VOICE, rate = 1.5, engine = 
       { stdout: "ignore", stderr: "ignore" },
     )
     await play.exited
+    return
+  }
+
+  if (engine === "piper") {
+    const wav = join(tmpdir(), `opencode-tts-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.wav`)
+    // Piper length_scale: lower is faster; 1 / rate approximates the speed factor.
+    const lengthScale = Math.max(0.3, Math.min(2, 1 / rate))
+    const synth = Bun.spawn(
+      [piperBin, "-m", piperModel, "-f", wav, "--length_scale", String(lengthScale)],
+      { stdin: new TextEncoder().encode(trimmed), stdout: "ignore", stderr: "pipe" },
+    )
+    const piperCode = await synth.exited
+    if (piperCode !== 0) {
+      const stderr = await new Response(synth.stderr).text()
+      throw new Error(`piper exited ${piperCode}: ${stderr.trim().slice(0, 300)}`)
+    }
+    try {
+      await playFile(wav)
+    } finally {
+      await unlink(wav).catch(() => {})
+    }
     return
   }
 
@@ -72,20 +122,7 @@ export async function speak(text, { voice = DEFAULT_VOICE, rate = 1.5, engine = 
   }
 
   try {
-    const ffplay = Bun.which("ffplay")
-    if (ffplay) {
-      const play = Bun.spawn([ffplay, "-nodisp", "-autoexit", "-loglevel", "quiet", file], {
-        stdout: "ignore",
-        stderr: "ignore",
-      })
-      await play.exited
-    } else {
-      const play = Bun.spawn(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", playbackScript(file)], {
-        stdout: "ignore",
-        stderr: "ignore",
-      })
-      await play.exited
-    }
+    await playFile(file)
   } finally {
     await unlink(file).catch(() => {})
   }

@@ -9,8 +9,10 @@
 //   /speak        speak the latest assistant reply now
 //   /voice        voice settings: auto on/off, speed 1x/1.5x/2x/3x, mode, test
 import { Plugin } from "@opencode/plugin/tui"
-import { speak } from "./speak.js"
+import { speak, DEFAULT_PIPER_MODEL } from "./speak.js"
 import { appendFile } from "node:fs/promises"
+import { readdirSync } from "node:fs"
+import { basename, dirname, join } from "node:path"
 
 const DEBUG_LOG = `${process.env.USERPROFILE ?? "."}\\.local\\share\\opencode\\tts-debug.log`
 function debug(...parts) {
@@ -53,6 +55,7 @@ export default Plugin.define({
       voice: "zh-CN-YunxiNeural",
       localVoice: "Microsoft Huihui Desktop",
       engine: "edge",
+      piperModel: DEFAULT_PIPER_MODEL,
     }
     const [settings, updateSettings] = context.storage.store("settings", { initial: defaults })
     // Persisted settings from an older plugin version lack newer fields;
@@ -73,7 +76,13 @@ export default Plugin.define({
       queue = queue
         .then(async () => {
           const started = Date.now()
-          await speak(trimmed, { rate: settings.rate, voice: settings.voice, localVoice: settings.localVoice, engine: settings.engine })
+          await speak(trimmed, {
+            rate: settings.rate,
+            voice: settings.voice,
+            localVoice: settings.localVoice,
+            engine: settings.engine,
+            piperModel: settings.piperModel,
+          })
           debug("spoken", `ms=${Date.now() - started}`)
         })
         .catch((error) => {
@@ -137,14 +146,48 @@ export default Plugin.define({
       "Microsoft Yaoyao",
       "Microsoft Hanhan Desktop",
     ]
+    const ENGINE_LABELS = { edge: "在线 edge", local: "本地 SAPI", piper: "Piper 离线" }
+    const ENGINE_ORDER = ["edge", "local", "piper"]
+
+    function engineLabel(engine) {
+      return ENGINE_LABELS[engine] ?? ENGINE_LABELS.edge
+    }
+
+    function piperModels() {
+      try {
+        const dir = dirname(settings.piperModel ?? DEFAULT_PIPER_MODEL)
+        return readdirSync(dir)
+          .filter((file) => file.endsWith(".onnx"))
+          .map((file) => join(dir, file))
+      } catch {
+        return []
+      }
+    }
 
     function currentVoiceLabel() {
-      return settings.engine === "local"
-        ? (settings.localVoice ?? defaults.localVoice)
-        : (settings.voice ?? defaults.voice)
+      if (settings.engine === "piper") return basename(settings.piperModel ?? DEFAULT_PIPER_MODEL)
+      if (settings.engine === "local") return settings.localVoice ?? defaults.localVoice
+      return settings.voice ?? defaults.voice
     }
 
     async function pickVoice() {
+      if (settings.engine === "piper") {
+        const models = piperModels()
+        if (models.length === 0) {
+          context.ui.toast.show({ message: "没有找到 Piper 模型", variant: "warning" })
+          return
+        }
+        const current = settings.piperModel ?? models[0]
+        const choice = await context.ui.dialog.select({
+          title: "音色 (Piper)",
+          current,
+          options: models.map((model) => ({ title: basename(model), value: model, category: "Piper" })),
+        })
+        if (!choice) return
+        await updateSettings((draft) => { draft.piperModel = choice })
+        context.ui.toast.show({ message: `音色: ${basename(choice)}`, variant: "success" })
+        return
+      }
       const local = settings.engine === "local"
       const voices = local ? LOCAL_VOICES : EDGE_VOICES
       const current = local ? (settings.localVoice ?? LOCAL_VOICES[0]) : (settings.voice ?? EDGE_VOICES[0])
@@ -172,7 +215,7 @@ export default Plugin.define({
           { title: "语速 2x", value: "rate-2", category: "语速" },
           { title: "语速 3x", value: "rate-3", category: "语速" },
           { title: `模式: ${settings.mode === "summary" ? "摘要" : "全文"}`, value: settings.mode === "summary" ? "mode-full" : "mode-summary", category: "模式" },
-          { title: `引擎: ${settings.engine === "local" ? "本地" : "在线 edge"}`, value: settings.engine === "local" ? "engine-edge" : "engine-local", category: "引擎" },
+          { title: `引擎: ${engineLabel(settings.engine)}`, value: "engine-cycle", category: "引擎" },
           { title: `音色: ${currentVoiceLabel()}`, value: "voice-pick", category: "引擎" },
           { title: "测试声音", value: "test", category: "其他" },
         ],
@@ -190,10 +233,11 @@ export default Plugin.define({
         const mode = choice === "mode-full" ? "full" : "summary"
         await updateSettings((draft) => { draft.mode = mode })
         context.ui.toast.show({ message: `朗读模式: ${mode === "full" ? "全文" : "摘要"}`, variant: "success" })
-      } else if (choice === "engine-local" || choice === "engine-edge") {
-        const engine = choice === "engine-local" ? "local" : "edge"
+      } else if (choice === "engine-cycle") {
+        const index = ENGINE_ORDER.indexOf(settings.engine)
+        const engine = ENGINE_ORDER[(index + 1) % ENGINE_ORDER.length]
         await updateSettings((draft) => { draft.engine = engine })
-        context.ui.toast.show({ message: `引擎: ${engine === "local" ? "本地" : "在线 edge"}`, variant: "success" })
+        context.ui.toast.show({ message: `引擎: ${engineLabel(engine)}`, variant: "success" })
       } else if (choice === "voice-pick") {
         await pickVoice()
       } else if (choice === "test") {

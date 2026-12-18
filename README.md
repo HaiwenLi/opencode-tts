@@ -20,6 +20,11 @@ are currently viewing.
 - OpenCode v2 TUI (plugins run on Bun)
 - Python 3 with edge-tts: `pip install edge-tts`
 - Playback: `ffplay` on PATH, or Windows PowerShell (MediaPlayer fallback)
+- Optional offline neural engine: [Piper](https://github.com/rhasspy/piper) with a
+  Chinese voice model (see `OPENCODE_TTS_PIPER` / `OPENCODE_TTS_PIPER_MODEL`)
+
+Three engines are available from `/voice`: online edge, local Windows SAPI, and
+offline Piper.
 
 ## Install
 
@@ -49,6 +54,8 @@ Settings persist across restarts through OpenCode's plugin storage.
 Optional environment variables:
 
 - `OPENCODE_TTS_PYTHON` - Python executable (default `python`)
+- `OPENCODE_TTS_PIPER` - Piper executable (default `d:/models/piper/piper.exe`)
+- `OPENCODE_TTS_PIPER_MODEL` - default Piper voice model
 - `OPENCODE_TTS_VOICE` - not used yet; set the voice through `/voice` storage
 
 ## Standalone use
