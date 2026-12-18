@@ -49,6 +49,43 @@ offline Piper.
 
 Settings persist across restarts through OpenCode's plugin storage.
 
+## Piper (offline neural engine)
+
+Two ways to run Piper on Windows:
+
+**Standalone binary** (older, 2023.11.14 build):
+
+1. Download `piper_windows_amd64.zip` from
+   <https://github.com/rhasspy/piper/releases>.
+2. Extract it, for example to `d:\models\piper`.
+3. The plugin uses `OPENCODE_TTS_PIPER` (default `d:/models/piper/piper.exe`).
+
+**Python package** (newer, supports current voices):
+
+```sh
+python -m pip install --user --upgrade piper-tts
+python -m piper --help
+```
+
+Voice models come from the `rhasspy/piper-voices` Hugging Face repository
+(`zh/zh_CN/<voice>/medium/...`). The `scripts/download-piper-voices.ps1`
+helper downloads them, using `hf-mirror.com` by default:
+
+```powershell
+./scripts/download-piper-voices.ps1 -Voices huayan,chaowen
+```
+
+Known Chinese voices:
+
+| voice | notes |
+| ----- | ----- |
+| `huayan` | works with the 2023 binary |
+| `chaowen` | requires Piper 1.5 or newer; first run downloads g2pW data |
+| `xiao_ya` | requires the Python Piper 1.4+; non-commercial license |
+
+The plugin lists every `.onnx` file in the directory of the configured model
+(`/voice` → 音色), so put all models in one folder.
+
 ## Configuration
 
 Optional environment variables:

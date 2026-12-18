@@ -64,6 +64,25 @@ async function playFile(file) {
   }
 }
 
+// Runs piper once. The 2023 binary uses --length_scale while the Python
+// package uses --length-scale, so the caller retries with the other spelling.
+async function runPiper(piperBin, model, wav, lengthScale, text) {
+  const proc = Bun.spawn(
+    [piperBin, "-m", model, "-f", wav, `--length-scale`, String(lengthScale)],
+    {
+      stdin: new TextEncoder().encode(text),
+      stdout: "ignore",
+      stderr: "pipe",
+      // The Python piper decodes stdin with the locale encoding otherwise,
+      // which mangles Chinese on a GBK Windows console.
+      env: { ...process.env, PYTHONUTF8: "1" },
+    },
+  )
+  const code = await proc.exited
+  const stderr = code === 0 ? "" : await new Response(proc.stderr).text()
+  return { code, stderr }
+}
+
 export async function speak(
   text,
   {
@@ -91,14 +110,22 @@ export async function speak(
     const wav = join(tmpdir(), `opencode-tts-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.wav`)
     // Piper length_scale: lower is faster; 1 / rate approximates the speed factor.
     const lengthScale = Math.max(0.3, Math.min(2, 1 / rate))
-    const synth = Bun.spawn(
-      [piperBin, "-m", piperModel, "-f", wav, "--length_scale", String(lengthScale)],
-      { stdin: new TextEncoder().encode(trimmed), stdout: "ignore", stderr: "pipe" },
-    )
-    const piperCode = await synth.exited
-    if (piperCode !== 0) {
-      const stderr = await new Response(synth.stderr).text()
-      throw new Error(`piper exited ${piperCode}: ${stderr.trim().slice(0, 300)}`)
+    let result = await runPiper(piperBin, piperModel, wav, lengthScale, trimmed)
+    if (result.code !== 0 && /unrecognized|unknown/i.test(result.stderr)) {
+      const proc = Bun.spawn(
+        [piperBin, "-m", piperModel, "-f", wav, "--length_scale", String(lengthScale)],
+        {
+          stdin: new TextEncoder().encode(trimmed),
+          stdout: "ignore",
+          stderr: "pipe",
+          env: { ...process.env, PYTHONUTF8: "1" },
+        },
+      )
+      const code = await proc.exited
+      result = { code, stderr: code === 0 ? "" : await new Response(proc.stderr).text() }
+    }
+    if (result.code !== 0) {
+      throw new Error(`piper exited ${result.code}: ${result.stderr.trim().slice(0, 300)}`)
     }
     try {
       await playFile(wav)
