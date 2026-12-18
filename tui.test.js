@@ -34,15 +34,17 @@ beforeEach(() => {
   speakCalls.length = 0
 })
 
-function makeHarness({ enabled = true, sessionID = "s1" } = {}) {
-  const settings = {
-    enabled,
-    rate: 2,
-    mode: "summary",
-    voice: "zh-CN-YunxiNeural",
-    localVoice: "Microsoft Huihui Desktop",
-    engine: "edge",
-  }
+function makeHarness({ enabled = true, sessionID = "s1", rootOf = (id) => id, existingSettings } = {}) {
+  const settings = existingSettings
+    ? { ...existingSettings }
+    : {
+        enabled,
+        rate: 2,
+        mode: "summary",
+        voice: "zh-CN-YunxiNeural",
+        localVoice: "Microsoft Huihui Desktop",
+        engine: "edge",
+      }
   const messages = new Map()
   const handlers = new Map()
   const state = { route: { type: "session", sessionID } }
@@ -56,6 +58,7 @@ function makeHarness({ enabled = true, sessionID = "s1" } = {}) {
         return () => {}
       },
       session: {
+        root: (id) => rootOf(id),
         message: {
           list: (id) => messages.get(id) ?? [],
           sync: async () => {},
@@ -87,18 +90,45 @@ async function fire(harness, sessionID) {
   await new Promise((resolve) => setTimeout(resolve, 20))
 }
 
-test("auto-speaks the latest assistant reply for the visible session", async () => {
+test("auto-speaks the latest assistant reply for a root session", async () => {
   const harness = makeHarness()
   addAssistant(harness, "s1", "a1", "完成。")
   await fire(harness, "s1")
   expect(speakCalls.map((call) => call.text)).toEqual(["完成。"])
 })
 
-test("ignores executions from a session that is not visible", async () => {
-  const harness = makeHarness()
-  addAssistant(harness, "s2", "b1", "另一个会话")
-  await fire(harness, "s2")
+test("auto-speaks a root session even when another session is focused", async () => {
+  const harness = makeHarness({ sessionID: "focused" })
+  addAssistant(harness, "other", "b1", "后台会话完成")
+  await fire(harness, "other")
+  expect(speakCalls.map((call) => call.text)).toEqual(["后台会话完成"])
+})
+
+test("ignores subagent session completions", async () => {
+  const harness = makeHarness({ rootOf: (id) => (id === "sub" ? "parent" : id) })
+  addAssistant(harness, "sub", "c1", "子代理完成")
+  await fire(harness, "sub")
   expect(speakCalls).toHaveLength(0)
+})
+
+test("fills missing persisted settings from defaults without overwriting existing ones", () => {
+  const harness = makeHarness({
+    existingSettings: {
+      enabled: false,
+      rate: 1.5,
+      mode: "full",
+      voice: "old-voice",
+      localVoice: "old-local-voice",
+    },
+  })
+  expect(harness.settings).toMatchObject({
+    enabled: false,
+    rate: 1.5,
+    mode: "full",
+    voice: "old-voice",
+    localVoice: "old-local-voice",
+    engine: "edge",
+  })
 })
 
 test("does not speak when auto-speak is disabled", async () => {

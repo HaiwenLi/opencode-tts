@@ -13,20 +13,26 @@ test("spoken marker still works without the variation selector", () => {
   expect(spokenText(message(text), "summary")).toBe("已完成。")
 })
 
-test("summary mode strips markdown and respects the 220 character limit", () => {
+test("summary mode strips markdown and respects the 120 character limit", () => {
   const text = "# 标题\n\n**完成** `code` " + "这是一段很长的内容。".repeat(40)
   const out = spokenText(message(text), "summary")
   expect(out).not.toContain("**")
   expect(out).not.toContain("`")
-  expect(out.length).toBeLessThanOrEqual(220)
+  expect(out.length).toBeLessThanOrEqual(120)
+})
+
+test("summary mode cuts at the last sentence boundary in the second half of the limit", () => {
+  const firstSentence = "甲".repeat(80) + "。"
+  const out = spokenText(message(firstSentence + "乙".repeat(100) + "。"), "summary")
+  expect(out).toBe(firstSentence)
 })
 
 test("full mode allows more text than summary mode", () => {
   const text = "这是一段很长的内容。".repeat(40)
   const summary = spokenText(message(text), "summary")
   const full = spokenText(message(text), "full")
-  expect(summary.length).toBe(220)
-  expect(full.length).toBeGreaterThan(220)
+  expect(summary.length).toBe(120)
+  expect(full.length).toBeGreaterThan(120)
   expect(full.length).toBeLessThanOrEqual(1500)
 })
 

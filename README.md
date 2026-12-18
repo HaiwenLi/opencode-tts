@@ -9,11 +9,11 @@ voice is for fast status updates and decisions, reading is for detail.
 ## How it decides what to say
 
 1. If the reply contains a line starting with `🗣` (or `🔊`), that line is spoken.
-2. Otherwise the plugin speaks a cleaned-up excerpt of the reply text: about 220
+2. Otherwise the plugin speaks a cleaned-up excerpt of the reply text: about 120
    characters in summary mode, up to 1500 in full mode. Code blocks are skipped.
 
-Auto-speak fires when a session execution succeeds, and only for the session you
-are currently viewing.
+Auto-speak fires when a root session execution succeeds; subagent sessions stay
+silent, regardless of which tab is focused. The same reply is spoken once per session.
 
 ## Requirements
 

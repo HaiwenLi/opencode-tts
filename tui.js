@@ -28,16 +28,21 @@ function debug(...parts) {
 export default Plugin.define({
   id: "local.tts",
   setup(context) {
-    const [settings, updateSettings] = context.storage.store("settings", {
-      initial: {
-        enabled: true,
-        rate: 2,
-        mode: "summary",
-        voice: "zh-CN-YunxiNeural",
-        localVoice: "Microsoft Huihui Desktop",
-        engine: "edge",
-      },
-    })
+    const defaults = {
+      enabled: true,
+      rate: 2,
+      mode: "summary",
+      voice: "zh-CN-YunxiNeural",
+      localVoice: "Microsoft Huihui Desktop",
+      engine: "edge",
+    }
+    const [settings, updateSettings] = context.storage.store("settings", { initial: defaults })
+    // Persisted settings from an older plugin version lack newer fields;
+    // storage does not merge `initial` into an existing value, so fill gaps.
+    const patch = Object.fromEntries(Object.entries(defaults).filter(([key]) => settings[key] === undefined))
+    if (Object.keys(patch).length > 0) {
+      void updateSettings((draft) => Object.assign(draft, patch))
+    }
 
     let queue = Promise.resolve()
     const lastSpoken = new Map()
@@ -78,16 +83,13 @@ export default Plugin.define({
     }
 
     const stop = context.data.on("session.execution.succeeded", (event) => {
-      const route = context.ui.router.current()
-      debug(
-        "execution.succeeded",
-        `event=${event.data.sessionID}`,
-        `route=${route.type}${route.type === "session" ? `:${route.sessionID}` : ""}`,
-        `enabled=${settings.enabled}`,
-      )
-      if (!settings.enabled) return
-      if (route.type !== "session" || route.sessionID !== event.data.sessionID) return
-      void speakLatest(event.data.sessionID).catch((error) => debug("auto-error", error.message))
+      const sessionID = event.data.sessionID
+      // The router may point at another tab than the one that just ran, so
+      // match on the event's own session. Root-only keeps subagents silent.
+      const isRoot = context.data.session.root(sessionID) === sessionID
+      debug("execution.succeeded", `event=${sessionID}`, `root=${isRoot}`, `enabled=${settings.enabled}`)
+      if (!settings.enabled || !isRoot) return
+      void speakLatest(sessionID).catch((error) => debug("auto-error", error.message))
     })
 
     const EDGE_VOICES = [
@@ -106,10 +108,16 @@ export default Plugin.define({
       "Microsoft Hanhan Desktop",
     ]
 
+    function currentVoiceLabel() {
+      return settings.engine === "local"
+        ? (settings.localVoice ?? defaults.localVoice)
+        : (settings.voice ?? defaults.voice)
+    }
+
     async function pickVoice() {
       const local = settings.engine === "local"
       const voices = local ? LOCAL_VOICES : EDGE_VOICES
-      const current = local ? settings.localVoice : settings.voice
+      const current = local ? (settings.localVoice ?? LOCAL_VOICES[0]) : (settings.voice ?? EDGE_VOICES[0])
       const choice = await context.ui.dialog.select({
         title: `音色 (${local ? "本地" : "在线 edge"})`,
         current,
@@ -134,8 +142,8 @@ export default Plugin.define({
           { title: "语速 2x", value: "rate-2", category: "语速" },
           { title: "语速 3x", value: "rate-3", category: "语速" },
           { title: `模式: ${settings.mode === "summary" ? "摘要" : "全文"}`, value: settings.mode === "summary" ? "mode-full" : "mode-summary", category: "模式" },
-          { title: `引擎: ${settings.engine === "edge" ? "在线 edge" : "本地"}`, value: settings.engine === "edge" ? "engine-local" : "engine-edge", category: "引擎" },
-          { title: `音色: ${settings.engine === "edge" ? settings.voice : settings.localVoice}`, value: "voice-pick", category: "引擎" },
+          { title: `引擎: ${settings.engine === "local" ? "本地" : "在线 edge"}`, value: settings.engine === "local" ? "engine-edge" : "engine-local", category: "引擎" },
+          { title: `音色: ${currentVoiceLabel()}`, value: "voice-pick", category: "引擎" },
           { title: "测试声音", value: "test", category: "其他" },
         ],
       })
