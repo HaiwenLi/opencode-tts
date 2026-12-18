@@ -2,14 +2,15 @@
 // Usable standalone: `bun speak.js "你好" 1.5`
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { unlink } from "node:fs/promises"
+import { stat, unlink } from "node:fs/promises"
 
 export const DEFAULT_VOICE = "zh-CN-XiaoxiaoNeural"
 export const DEFAULT_LOCAL_VOICE = "Microsoft Huihui Desktop"
 
 // edge-tts rate is a percentage offset: +0% = 1x, +50% = 1.5x, +100% = 2x.
-function rateArg(rate) {
-  return `+${Math.round((rate - 1) * 100)}%`
+export function rateArg(rate) {
+  const percent = Math.round((Number(rate) - 1) * 100)
+  return `${percent >= 0 ? "+" : ""}${percent}%`
 }
 
 // SAPI Rate is -10..10, roughly 3 steps per doubling of speed.
@@ -21,6 +22,7 @@ function localScript(text, voiceName, rate) {
   const b64 = Buffer.from(text, "utf8").toString("base64")
   const voice = String(voiceName).replace(/'/g, "''")
   return [
+    "$ErrorActionPreference = 'Stop'",
     "Add-Type -AssemblyName System.Speech",
     `$text = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64}'))`,
     "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer",
@@ -34,6 +36,7 @@ function localScript(text, voiceName, rate) {
 function playbackScript(file) {
   const quoted = file.replace(/'/g, "''")
   return [
+    "$ErrorActionPreference = 'Stop'",
     "Add-Type -AssemblyName presentationCore",
     "$p = New-Object System.Windows.Media.MediaPlayer",
     `$p.Open([uri]'${quoted}')`,
@@ -45,6 +48,11 @@ function playbackScript(file) {
   ].join("; ")
 }
 
+async function waitFor(proc) {
+  const [code, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()])
+  return { code, stderr: stderr.trim() }
+}
+
 export async function speak(text, { voice = DEFAULT_VOICE, rate = 1.5, engine = "edge", localVoice = DEFAULT_LOCAL_VOICE } = {}) {
   const trimmed = String(text ?? "").trim()
   if (!trimmed) return
@@ -52,39 +60,51 @@ export async function speak(text, { voice = DEFAULT_VOICE, rate = 1.5, engine = 
   if (engine === "local") {
     const play = Bun.spawn(
       ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", localScript(trimmed, localVoice, rate)],
-      { stdout: "ignore", stderr: "ignore" },
+      { stdout: "ignore", stderr: "pipe" },
     )
-    await play.exited
+    const result = await waitFor(play)
+    if (result.code !== 0) {
+      throw new Error(`local TTS exited ${result.code}: ${result.stderr.slice(0, 300) || "no stderr"}`)
+    }
     return
   }
 
   const file = join(tmpdir(), `opencode-tts-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.mp3`)
   const python = process.env.OPENCODE_TTS_PYTHON ?? "python"
 
-  const synth = Bun.spawn(
-    [python, "-m", "edge_tts", "--text", trimmed, "--voice", voice, `--rate=${rateArg(rate)}`, "--write-media", file],
-    { stdout: "ignore", stderr: "pipe" },
-  )
-  const code = await synth.exited
-  if (code !== 0) {
-    const stderr = await new Response(synth.stderr).text()
-    throw new Error(`edge-tts exited ${code}: ${stderr.trim().slice(0, 300)}`)
-  }
-
   try {
+    const synth = Bun.spawn(
+      [python, "-m", "edge_tts", "--text", trimmed, "--voice", voice, `--rate=${rateArg(rate)}`, "--write-media", file],
+      { stdout: "ignore", stderr: "pipe" },
+    )
+    const synthesized = await waitFor(synth)
+    if (synthesized.code !== 0) {
+      throw new Error(`edge-tts exited ${synthesized.code}: ${synthesized.stderr.slice(0, 300) || "no stderr"}`)
+    }
+    const audio = await stat(file).catch(() => null)
+    if (!audio || audio.size === 0) {
+      throw new Error("edge-tts finished without writing audio")
+    }
+
     const ffplay = Bun.which("ffplay")
     if (ffplay) {
-      const play = Bun.spawn([ffplay, "-nodisp", "-autoexit", "-loglevel", "quiet", file], {
+      const play = Bun.spawn([ffplay, "-nodisp", "-autoexit", "-loglevel", "error", file], {
         stdout: "ignore",
-        stderr: "ignore",
+        stderr: "pipe",
       })
-      await play.exited
+      const played = await waitFor(play)
+      if (played.code !== 0) {
+        throw new Error(`ffplay exited ${played.code}: ${played.stderr.slice(0, 300) || "no stderr"}`)
+      }
     } else {
       const play = Bun.spawn(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", playbackScript(file)], {
         stdout: "ignore",
-        stderr: "ignore",
+        stderr: "pipe",
       })
-      await play.exited
+      const played = await waitFor(play)
+      if (played.code !== 0) {
+        throw new Error(`playback exited ${played.code}: ${played.stderr.slice(0, 300) || "no stderr"}`)
+      }
     }
   } finally {
     await unlink(file).catch(() => {})

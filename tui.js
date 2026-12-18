@@ -10,27 +10,19 @@
 //   /voice        voice settings: auto on/off, speed 1x/1.5x/2x/3x, mode, test
 import { Plugin } from "@opencode/plugin/tui"
 import { speak } from "./speak.js"
-import { appendFile } from "node:fs/promises"
+import { spokenText } from "./text.js"
+import { appendFile, mkdir } from "node:fs/promises"
+import { homedir } from "node:os"
+import { dirname, join } from "node:path"
 
-const DEBUG_LOG = `${process.env.USERPROFILE ?? "."}\\.local\\share\\opencode\\tts-debug.log`
+const DEBUG_LOG =
+  process.env.OPENCODE_TTS_DEBUG_LOG ??
+  join(process.env.XDG_STATE_HOME ?? join(homedir(), ".local", "share"), "opencode", "tts-debug.log")
+let debugDirReady
 function debug(...parts) {
   const line = `${new Date().toISOString()} ${parts.join(" ")}\n`
-  return appendFile(DEBUG_LOG, line).catch(() => {})
-}
-
-const SPOKEN_MARKER = /^[🗣🔊]\s*(.+)$/mu
-
-function stripMarkdown(markdown) {
-  return markdown
-    .replace(/```[\s\S]*?```/g, " 代码略。 ")
-    .replace(/`([^`]+)`/g, "$1")
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/^#{1,6}\s+/gm, "")
-    .replace(/[*_]{1,3}([^*_]+)[*_]{1,3}/g, "$1")
-    .replace(/^\s*[-*]\s+/gm, "")
-    .replace(/\s+/g, " ")
-    .trim()
+  debugDirReady ??= mkdir(dirname(DEBUG_LOG), { recursive: true }).catch(() => {})
+  return debugDirReady.then(() => appendFile(DEBUG_LOG, line)).catch(() => {})
 }
 
 export default Plugin.define({
@@ -48,7 +40,7 @@ export default Plugin.define({
     })
 
     let queue = Promise.resolve()
-    let lastSpoken = ""
+    const lastSpoken = new Map()
     void debug("setup", JSON.stringify(settings))
 
     function enqueue(text) {
@@ -74,27 +66,15 @@ export default Plugin.define({
       }
     }
 
-    function spokenText(message) {
-      const text = (message.content ?? [])
-        .filter((part) => part.type === "text")
-        .map((part) => part.text)
-        .join("\n")
-        .trim()
-      const marked = text.match(SPOKEN_MARKER)
-      if (marked) return marked[1]
-      const clean = stripMarkdown(text)
-      return clean.slice(0, settings.mode === "full" ? 1500 : 220)
-    }
-
     async function speakLatest(sessionID, { force = false } = {}) {
       if (!sessionID) return
       await context.data.session.message.sync(sessionID)
       const message = latestAssistant(sessionID)
       debug("speakLatest", sessionID, message ? `msg=${message.id}` : "no-message")
       if (!message) return
-      if (!force && message.id === lastSpoken) return
-      lastSpoken = message.id
-      enqueue(spokenText(message))
+      if (!force && lastSpoken.get(sessionID) === message.id) return
+      lastSpoken.set(sessionID, message.id)
+      enqueue(spokenText(message, settings.mode))
     }
 
     const stop = context.data.on("session.execution.succeeded", (event) => {

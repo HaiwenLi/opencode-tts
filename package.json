@@ -2,5 +2,8 @@
   "name": "opencode-tts",
   "version": "0.1.0",
   "description": "TUI plugin: speak a compressed summary of assistant replies with edge-tts",
-  "type": "module"
+  "type": "module",
+  "scripts": {
+    "test": "bun test --isolate"
+  }
 }

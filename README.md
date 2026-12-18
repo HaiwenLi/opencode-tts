@@ -50,6 +50,20 @@ Optional environment variables:
 
 - `OPENCODE_TTS_PYTHON` - Python executable (default `python`)
 - `OPENCODE_TTS_VOICE` - not used yet; set the voice through `/voice` storage
+- `OPENCODE_TTS_DEBUG_LOG` - override the debug log path (default:
+  `$XDG_STATE_HOME/opencode/tts-debug.log` or `~/.local/share/opencode/tts-debug.log`)
+
+The plugin defaults to the `zh-CN-YunxiNeural` voice. Standalone `speak.js`
+defaults to `zh-CN-XiaoxiaoNeural`; pass a voice argument to choose another one.
+
+## Tests
+
+```sh
+bun run test
+```
+
+The tests use `--isolate` because the TUI test mocks modules and Bun shares a
+module cache between test files without isolation.
 
 ## Standalone use
 
