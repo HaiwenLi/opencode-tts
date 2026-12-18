@@ -142,9 +142,13 @@ export default Plugin.define({
     ]
     const LOCAL_VOICES = [
       "Microsoft Huihui Desktop",
+      "Microsoft Huihui",
       "Microsoft Kangkang",
       "Microsoft Yaoyao",
       "Microsoft Hanhan Desktop",
+      "Microsoft Hanhan",
+      "Microsoft Yating",
+      "Microsoft Zhiwei",
     ]
     const ENGINE_LABELS = { edge: "在线 edge", local: "本地 SAPI", piper: "Piper 离线" }
 
@@ -176,7 +180,7 @@ export default Plugin.define({
           context.ui.toast.show({ message: "没有找到 Piper 模型", variant: "warning" })
           return
         }
-        const current = settings.piperModel ?? models[0]
+        const current = models.find((model) => basename(model) === basename(settings.piperModel ?? "")) ?? models[0]
         const choice = await context.ui.dialog.select({
           title: "音色 (Piper)",
           current,
@@ -219,40 +223,47 @@ export default Plugin.define({
     }
 
     async function openSettings() {
-      const choice = await context.ui.dialog.select({
-        title: "语音设置",
-        current: settings.enabled ? "auto-on" : "auto-off",
-        options: [
-          { title: `自动朗读: ${settings.enabled ? "开" : "关"}`, value: settings.enabled ? "auto-off" : "auto-on", category: "开关" },
-          { title: "语速 1x", value: "rate-1", category: "语速" },
-          { title: "语速 1.5x", value: "rate-1.5", category: "语速" },
-          { title: "语速 2x", value: "rate-2", category: "语速" },
-          { title: "语速 3x", value: "rate-3", category: "语速" },
-          { title: `模式: ${settings.mode === "summary" ? "摘要" : "全文"}`, value: settings.mode === "summary" ? "mode-full" : "mode-summary", category: "模式" },
-          { title: `引擎: ${engineLabel(settings.engine)}`, value: "engine-pick", category: "引擎" },
-          { title: `音色: ${currentVoiceLabel()}`, value: "voice-pick", category: "引擎" },
-          { title: "测试声音", value: "test", category: "其他" },
-        ],
-      })
-      if (!choice) return
-      if (choice === "auto-on" || choice === "auto-off") {
-        const enabled = choice === "auto-on"
-        await updateSettings((draft) => { draft.enabled = enabled })
-        context.ui.toast.show({ message: `自动朗读已${enabled ? "开启" : "关闭"}`, variant: "success" })
-      } else if (choice.startsWith("rate-")) {
-        const rate = Number(choice.slice(5))
-        await updateSettings((draft) => { draft.rate = rate })
-        context.ui.toast.show({ message: `语速 ${rate} 倍`, variant: "success" })
-      } else if (choice === "mode-full" || choice === "mode-summary") {
-        const mode = choice === "mode-full" ? "full" : "summary"
-        await updateSettings((draft) => { draft.mode = mode })
-        context.ui.toast.show({ message: `朗读模式: ${mode === "full" ? "全文" : "摘要"}`, variant: "success" })
-      } else if (choice === "engine-pick") {
-        await pickEngine()
-      } else if (choice === "voice-pick") {
-        await pickVoice()
-      } else if (choice === "test") {
-        enqueue(`语音测试，当前语速 ${settings.rate} 倍。`)
+      // Keep the menu open after each change: a one-shot dialog looks like
+      // "nothing can be selected" because it closes on every choice.
+      for (;;) {
+        const choice = await context.ui.dialog.select({
+          title: "语音设置（Esc 退出）",
+          current: settings.enabled ? "auto-on" : "auto-off",
+          options: [
+            { title: `自动朗读: ${settings.enabled ? "开" : "关"}`, value: settings.enabled ? "auto-off" : "auto-on", category: "开关" },
+            { title: `语速: ${settings.rate}x`, value: "rate-pick", category: "语速" },
+            { title: `模式: ${settings.mode === "summary" ? "摘要" : "全文"}`, value: settings.mode === "summary" ? "mode-full" : "mode-summary", category: "模式" },
+            { title: `引擎: ${engineLabel(settings.engine)}`, value: "engine-pick", category: "引擎" },
+            { title: `音色: ${currentVoiceLabel()}`, value: "voice-pick", category: "引擎" },
+            { title: "测试声音", value: "test", category: "其他" },
+          ],
+        })
+        if (!choice) return
+        if (choice === "auto-on" || choice === "auto-off") {
+          const enabled = choice === "auto-on"
+          await updateSettings((draft) => { draft.enabled = enabled })
+          context.ui.toast.show({ message: `自动朗读已${enabled ? "开启" : "关闭"}`, variant: "success" })
+        } else if (choice === "rate-pick") {
+          const rate = await context.ui.dialog.select({
+            title: "语速",
+            current: String(settings.rate),
+            options: [1, 1.5, 2, 3].map((value) => ({ title: `${value}x`, value: String(value), category: "语速" })),
+          })
+          if (rate) {
+            await updateSettings((draft) => { draft.rate = Number(rate) })
+            context.ui.toast.show({ message: `语速 ${rate} 倍`, variant: "success" })
+          }
+        } else if (choice === "mode-full" || choice === "mode-summary") {
+          const mode = choice === "mode-full" ? "full" : "summary"
+          await updateSettings((draft) => { draft.mode = mode })
+          context.ui.toast.show({ message: `朗读模式: ${mode === "full" ? "全文" : "摘要"}`, variant: "success" })
+        } else if (choice === "engine-pick") {
+          await pickEngine()
+        } else if (choice === "voice-pick") {
+          await pickVoice()
+        } else if (choice === "test") {
+          enqueue(`语音测试，当前语速 ${settings.rate} 倍。`)
+        }
       }
     }
 
